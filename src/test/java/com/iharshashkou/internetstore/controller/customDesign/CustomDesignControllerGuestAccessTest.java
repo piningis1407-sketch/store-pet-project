@@ -35,6 +35,7 @@ class CustomDesignControllerGuestAccessTest
                 null,
                 "Тестовый проект",
                 null,
+                null,
                 new BigDecimal("25000.00"),
                 null,
                 CustomDesignStatus.GENERATED,

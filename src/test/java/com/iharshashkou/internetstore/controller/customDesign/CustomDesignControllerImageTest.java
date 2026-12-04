@@ -37,6 +37,7 @@ class CustomDesignControllerImageTest
                 80,
                 75,
                 null,
+                null,
                 "Тестовый проект",
                 "/api/custom-designs/5/image",
                 new BigDecimal("25000.00"),
@@ -74,7 +75,8 @@ class CustomDesignControllerImageTest
         when(customDesignService.getImage(
                 5L,
                 null,
-                "valid-guest-token"
+                "valid-guest-token",
+                false
         )).thenReturn(imageBytes);
 
         mockMvc.perform(get("/api/custom-designs/5/image")
@@ -86,7 +88,8 @@ class CustomDesignControllerImageTest
         verify(customDesignService).getImage(
                 5L,
                 null,
-                "valid-guest-token"
+                "valid-guest-token",
+                false
         );
     }
 
@@ -115,6 +118,7 @@ class CustomDesignControllerImageTest
                 75,
                 null,
                 "Тестовый проект",
+                null,
                 "/api/custom-designs/5/image",
                 new BigDecimal("25000.00"),
                 null,
@@ -155,7 +159,7 @@ class CustomDesignControllerImageTest
 
         byte[] imageBytes = new byte[]{1, 2, 3, 4, 5};
 
-        when(customDesignService.getImage(5L, 10L, null))
+        when(customDesignService.getImage(5L, 10L, null, false))
                 .thenReturn(imageBytes);
 
         var authentication = new UsernamePasswordAuthenticationToken(
@@ -170,6 +174,6 @@ class CustomDesignControllerImageTest
                 .andExpect(content().contentType("image/png"))
                 .andExpect(content().bytes(imageBytes));
 
-        verify(customDesignService).getImage(5L, 10L, null);
+        verify(customDesignService).getImage(5L, 10L, null, false);
     }
 }

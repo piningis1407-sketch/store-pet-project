@@ -5,6 +5,8 @@ import com.iharshashkou.internetstore.entity.User;
 import com.iharshashkou.internetstore.entity.customDesignEntity.*;
 import com.iharshashkou.internetstore.exception.CustomDesignValidationException;
 import com.iharshashkou.internetstore.repository.CustomDesignRepository;
+import com.iharshashkou.internetstore.repository.UserRepository;
+import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -30,6 +32,9 @@ class CustomDesignServiceSubmitTest {
     @Mock
     private Category category;
 
+    @Mock
+    private UserRepository userRepository;
+
     @InjectMocks
     private CustomDesignService customDesignService;
 
@@ -54,7 +59,8 @@ class CustomDesignServiceSubmitTest {
         when(category.getId()).thenReturn(1L);
         when(category.getName()).thenReturn("Столы");
 
-        when(customDesignRepository.findByIdAndGuestTokenHash(5L, tokenHash))
+        when(customDesignRepository
+                .findByIdAndUserIsNullAndGuestTokenHash(5L, tokenHash))
                 .thenReturn(Optional.of(design));
 
         when(customDesignRepository.save(any(CustomDesign.class)))
@@ -113,7 +119,8 @@ class CustomDesignServiceSubmitTest {
                 .status(CustomDesignStatus.SUBMITTED)
                 .build();
 
-        when(customDesignRepository.findByIdAndGuestTokenHash(5L, tokenHash))
+        when(customDesignRepository
+                .findByIdAndUserIsNullAndGuestTokenHash(5L, tokenHash))
                 .thenReturn(Optional.of(design));
 
         assertThrows(
@@ -121,6 +128,75 @@ class CustomDesignServiceSubmitTest {
                 () -> customDesignService.submitDesign(5L, null, token)
         );
 
+        verify(customDesignRepository, never()).save(any());
+    }
+
+    @Test
+    void submitDesign_shouldAssignGuestDesignToAuthenticatedUser() {
+        String token = "guest-token";
+        String tokenHash = hashToken(token);
+
+        User user = mock(User.class);
+
+        CustomDesign design = CustomDesign.builder()
+                .id(5L)
+                .category(category)
+                .woodType(WoodType.OAK)
+                .shape(DesignShape.RECTANGULAR)
+                .epoxyEnabled(true)
+                .epoxyColor(EpoxyColor.BLUE)
+                .background(DesignBackground.INTERIOR)
+                .estimatedPrice(new BigDecimal("25000.00"))
+                .status(CustomDesignStatus.GENERATED)
+                .guestTokenHash(tokenHash)
+                .build();
+
+        when(category.getId()).thenReturn(1L);
+        when(category.getName()).thenReturn("Столы");
+
+        when(customDesignRepository.findByIdAndUser_Id(5L, 10L))
+                .thenReturn(Optional.empty());
+
+        when(customDesignRepository
+                .findByIdAndUserIsNullAndGuestTokenHash(5L, tokenHash))
+                .thenReturn(Optional.of(design));
+
+        when(userRepository.findById(10L))
+                .thenReturn(Optional.of(user));
+
+        when(customDesignRepository.save(any(CustomDesign.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = customDesignService.submitDesign(5L, 10L, token);
+
+        assertEquals(CustomDesignStatus.SUBMITTED, response.status());
+        assertEquals(CustomDesignStatus.SUBMITTED, design.getStatus());
+
+        assertSame(user, design.getUser());
+        assertNull(design.getGuestTokenHash());
+
+        verify(userRepository).findById(10L);
+        verify(customDesignRepository).save(design);
+    }
+
+    @Test
+    void submitDesign_shouldThrowExceptionWhenGuestTokenIsInvalid() {
+        String token = "invalid-token";
+        String tokenHash = hashToken(token);
+
+        when(customDesignRepository.findByIdAndUser_Id(5L, 10L))
+                .thenReturn(Optional.empty());
+
+        when(customDesignRepository
+                .findByIdAndUserIsNullAndGuestTokenHash(5L, tokenHash))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                EntityNotFoundException.class,
+                () -> customDesignService.submitDesign(5L, 10L, token)
+        );
+
+        verify(userRepository, never()).findById(any());
         verify(customDesignRepository, never()).save(any());
     }
 

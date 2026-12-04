@@ -1,5 +1,6 @@
 package com.iharshashkou.internetstore.entity.customDesignEntity;
 import com.iharshashkou.internetstore.entity.Category;
+import com.iharshashkou.internetstore.entity.Product;
 import com.iharshashkou.internetstore.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
@@ -74,6 +75,11 @@ public class CustomDesign {
     // Итоговая цена после проверки администратором
     @Column(precision = 12, scale = 2)
     private BigDecimal finalPrice;
+
+    // Товар каталога, созданный из AI-проекта
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "catalog_product_id", unique = true)
+    private Product catalogProduct;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)

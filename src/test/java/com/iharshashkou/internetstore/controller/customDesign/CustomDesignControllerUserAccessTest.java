@@ -78,6 +78,7 @@ class CustomDesignControllerUserAccessTest
                 null,
                 "Тестовый проект",
                 null,
+                null,
                 new BigDecimal("25000.00"),
                 null,
                 CustomDesignStatus.GENERATED,
@@ -99,7 +100,8 @@ class CustomDesignControllerUserAccessTest
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(5))
                 .andExpect(jsonPath("$.categoryName").value("Столы"))
-                .andExpect(jsonPath("$.status").value("GENERATED"));
+                .andExpect(jsonPath("$.status").value("GENERATED"))
+                .andExpect(jsonPath("$.adminComment").doesNotExist());;
 
         verify(customDesignService).getUserDesign(10L, 5L);
     }

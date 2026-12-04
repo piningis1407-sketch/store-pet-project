@@ -2,12 +2,14 @@ package com.iharshashkou.internetstore.service.customDesign;
 
 import com.iharshashkou.internetstore.DTO.customDesign.*;
 import com.iharshashkou.internetstore.entity.Category;
+import com.iharshashkou.internetstore.entity.Product;
 import com.iharshashkou.internetstore.entity.User;
 import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesign;
 import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesignStatus;
 import com.iharshashkou.internetstore.exception.CustomDesignValidationException;
 import com.iharshashkou.internetstore.repository.CategoryRepository;
 import com.iharshashkou.internetstore.repository.CustomDesignRepository;
+import com.iharshashkou.internetstore.repository.ProductRepository;
 import com.iharshashkou.internetstore.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +33,7 @@ public class CustomDesignService {
 
     private final CustomDesignRepository customDesignRepository;
     private final CategoryRepository categoryRepository;
+    private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final CustomDesignPricingService pricingService;
     private final CustomDesignValidationService validationService;
@@ -112,7 +115,8 @@ public class CustomDesignService {
         CustomDesign design = getDesignForImageGeneration(
                 designId,
                 userId,
-                guestAccessToken
+                guestAccessToken,
+                false
         );
 
         // Изображение можно создавать только для нового проекта.
@@ -151,16 +155,16 @@ public class CustomDesignService {
     public byte[] getImage(
             Long designId,
             Long userId,
-            String guestAccessToken
+            String guestAccessToken,
+            boolean isAdmin
     ) {
-        // Проверяем владельца проекта.
         CustomDesign design = getDesignForImageGeneration(
                 designId,
                 userId,
-                guestAccessToken
+                guestAccessToken,
+                isAdmin
         );
 
-        // Проверяем наличие изображения в проекте.
         if (design.getImageUrl() == null || design.getImageUrl().isBlank()) {
             throw new EntityNotFoundException(
                     "Изображение проекта ещё не создано"
@@ -279,11 +283,38 @@ public class CustomDesignService {
         CustomDesign design;
 
         if (userId != null) {
+            // Сначала проверяем, принадлежит ли проект пользователю
             design = customDesignRepository
                     .findByIdAndUser_Id(designId, userId)
-                    .orElseThrow(() ->
-                            new EntityNotFoundException("Проект не найден")
-                    );
+                    .orElse(null);
+
+            // Если проект не принадлежит пользователю,
+            // проверяем, не был ли он создан гостем
+            if (design == null) {
+                if (guestAccessToken == null || guestAccessToken.isBlank()) {
+                    throw new EntityNotFoundException("Проект не найден");
+                }
+
+                String tokenHash = hashGuestToken(guestAccessToken);
+
+                design = customDesignRepository
+                        .findByIdAndUserIsNullAndGuestTokenHash(
+                                designId,
+                                tokenHash
+                        )
+                        .orElseThrow(() ->
+                                new EntityNotFoundException("Проект не найден")
+                        );
+
+                // Привязываем гостевой проект к аккаунту
+                User user = userRepository.findById(userId)
+                        .orElseThrow(() ->
+                                new EntityNotFoundException("Пользователь не найден")
+                        );
+
+                design.setUser(user);
+                design.setGuestTokenHash(null);
+            }
         } else {
             if (guestAccessToken == null || guestAccessToken.isBlank()) {
                 throw new CustomDesignValidationException(
@@ -294,7 +325,10 @@ public class CustomDesignService {
             String tokenHash = hashGuestToken(guestAccessToken);
 
             design = customDesignRepository
-                    .findByIdAndGuestTokenHash(designId, tokenHash)
+                    .findByIdAndUserIsNullAndGuestTokenHash(
+                            designId,
+                            tokenHash
+                    )
                     .orElseThrow(() ->
                             new EntityNotFoundException("Проект не найден")
                     );
@@ -307,6 +341,54 @@ public class CustomDesignService {
         }
 
         design.setStatus(CustomDesignStatus.SUBMITTED);
+
+        design = customDesignRepository.save(design);
+
+        return getDesignResponse(design);
+    }
+
+    public CustomDesignResponse declineCustomDesign(
+            Long designId,
+            Long userId
+    ) {
+        CustomDesign design = customDesignRepository
+                .findByIdAndUser_IdForCatalog(designId, userId)
+                .orElseThrow(() ->
+                        new EntityNotFoundException("AI-проект не найден")
+                );
+
+        if (design.getStatus() != CustomDesignStatus.APPROVED) {
+            throw new CustomDesignValidationException(
+                    "Отказаться можно только от согласованного проекта"
+            );
+        }
+
+        if (design.getFinalPrice() == null) {
+            throw new CustomDesignValidationException(
+                    "У проекта не указана окончательная стоимость"
+            );
+        }
+
+        if (design.getCatalogProduct() != null) {
+            throw new CustomDesignValidationException(
+                    "Проект уже добавлен в каталог"
+            );
+        }
+
+        Product product = Product.builder()
+                .name("Индивидуальный проект №" + design.getId())
+                .description(buildCatalogDescription(design))
+                .price(design.getFinalPrice())
+                .stockQuantity(1)
+                .imageUrl(design.getImageUrl())
+                .category(design.getCategory())
+                .active(true)
+                .build();
+
+        product = productRepository.save(product);
+
+        design.setCatalogProduct(product);
+        design.setStatus(CustomDesignStatus.ADDED_TO_CATALOG);
 
         design = customDesignRepository.save(design);
 
@@ -328,6 +410,7 @@ public class CustomDesignService {
                 design.getHeightCm(),
                 design.getDiameterCm(),
                 design.getComment(),
+                design.getAdminComment(),
                 design.getImageUrl(),
                 design.getEstimatedPrice(),
                 design.getFinalPrice(),
@@ -393,8 +476,16 @@ public class CustomDesignService {
     private CustomDesign getDesignForImageGeneration(
             Long designId,
             Long userId,
-            String guestAccessToken
+            String guestAccessToken,
+            boolean isAdmin
     ) {
+        if (isAdmin) {
+            return customDesignRepository.findById(designId)
+                    .orElseThrow(() ->
+                            new EntityNotFoundException("Проект не найден")
+                    );
+        }
+
         if (userId != null) {
             return customDesignRepository
                     .findByIdAndUser_Id(designId, userId)
@@ -480,5 +571,53 @@ public class CustomDesignService {
             """);
 
         return prompt.toString();
+    }
+
+    private String buildCatalogDescription(CustomDesign design) {
+        StringBuilder description = new StringBuilder();
+
+        description.append("Материал: ")
+                .append(design.getWoodType())
+                .append("\nФорма: ")
+                .append(design.getShape());
+
+        if (design.getLengthCm() != null) {
+            description.append("\nДлина: ")
+                    .append(design.getLengthCm())
+                    .append(" см");
+        }
+
+        if (design.getWidthCm() != null) {
+            description.append("\nШирина: ")
+                    .append(design.getWidthCm())
+                    .append(" см");
+        }
+
+        if (design.getHeightCm() != null) {
+            description.append("\nТолщина: ")
+                    .append(design.getHeightCm())
+                    .append(" см");
+        }
+
+        if (design.getDiameterCm() != null) {
+            description.append("\nДиаметр: ")
+                    .append(design.getDiameterCm())
+                    .append(" см");
+        }
+
+        description.append("\nЭпоксидная смола: ")
+                .append(design.isEpoxyEnabled() ? "Да" : "Нет");
+
+        if (design.isEpoxyEnabled() && design.getEpoxyColor() != null) {
+            description.append("\nЦвет смолы: ")
+                    .append(design.getEpoxyColor());
+        }
+
+        if (design.getComment() != null && !design.getComment().isBlank()) {
+            description.append("\nКомментарий: ")
+                    .append(design.getComment().trim());
+        }
+
+        return description.toString();
     }
 }

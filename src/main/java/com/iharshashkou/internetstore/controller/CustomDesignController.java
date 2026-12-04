@@ -69,10 +69,17 @@ public class CustomDesignController {
                 ? getUserId(authentication)
                 : null;
 
+        boolean isAdmin = authentication != null
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority ->
+                        authority.getAuthority().equals("ROLE_ADMIN")
+                );
+
         byte[] imageBytes = customDesignService.getImage(
                 designId,
                 userId,
-                guestAccessToken
+                guestAccessToken,
+                isAdmin
         );
 
         return ResponseEntity.ok()
@@ -133,6 +140,18 @@ public class CustomDesignController {
                         userId,
                         guestAccessToken
                 )
+        );
+    }
+
+    @PostMapping("/{designId}/decline")
+    public ResponseEntity<CustomDesignResponse> declineDesign(
+            @PathVariable Long designId,
+            Authentication authentication
+    ) {
+        Long userId = getUserId(authentication);
+
+        return ResponseEntity.ok(
+                customDesignService.declineCustomDesign(designId, userId)
         );
     }
 

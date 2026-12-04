@@ -36,6 +36,22 @@ public class OrderController {
                 .body(orderService.createOrder(userId, request));
     }
 
+    @PostMapping("/custom-designs/{designId}")
+    public ResponseEntity<OrderResponse> createOrderFromCustomDesign(
+            @PathVariable Long designId,
+            @Valid @RequestBody CreateOrderRequest request,
+            Authentication authentication
+    ) {
+        Long userId = getUserId(authentication);
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(orderService.createOrderFromCustomDesign(
+                        userId,
+                        designId,
+                        request
+                ));
+    }
+
     @GetMapping
     public ResponseEntity<List<OrderResponse>> getUserOrders(
             Authentication authentication

@@ -33,6 +33,8 @@ public record CustomDesignResponse(
 
         String comment,
 
+        String adminComment,
+
         String imageUrl,
 
         BigDecimal estimatedPrice,

@@ -4,6 +4,8 @@ import com.iharshashkou.internetstore.DTO.order.CreateOrderRequest;
 import com.iharshashkou.internetstore.DTO.order.OrderItemResponse;
 import com.iharshashkou.internetstore.DTO.order.OrderResponse;
 import com.iharshashkou.internetstore.entity.*;
+import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesign;
+import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesignStatus;
 import com.iharshashkou.internetstore.exception.CartConflictException;
 import com.iharshashkou.internetstore.repository.*;
 import jakarta.persistence.EntityNotFoundException;
@@ -25,6 +27,7 @@ public class OrderService {
     private final CartItemRepository cartItemRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final CustomDesignRepository customDesignRepository;
 
     public OrderResponse createOrder(
             Long userId,
@@ -120,13 +123,77 @@ public class OrderService {
         return getOrderResponse(order);
     }
 
+    public OrderResponse createOrderFromCustomDesign(
+            Long userId,
+            Long designId,
+            CreateOrderRequest request
+    ) {
+        CustomDesign design = customDesignRepository
+                .findByIdAndUser_IdForUpdate(designId, userId)
+                .orElseThrow(() ->
+                        new EntityNotFoundException("AI-проект не найден")
+                );
+
+        if (design.getStatus() != CustomDesignStatus.APPROVED) {
+            throw new IllegalStateException(
+                    "AI-проект не согласован для оформления заказа"
+            );
+        }
+
+        if (design.getFinalPrice() == null) {
+            throw new IllegalStateException(
+                    "Для AI-проекта не указана итоговая цена"
+            );
+        }
+
+        if (orderItemRepository.existsByCustomDesign_Id(designId)) {
+            throw new IllegalStateException(
+                    "Заказ по этому AI-проекту уже оформлен"
+            );
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() ->
+                        new EntityNotFoundException("Пользователь не найден")
+                );
+
+        Order order = Order.builder()
+                .user(user)
+                .recipientName(request.recipientName().trim())
+                .phone(request.phone().trim())
+                .deliveryAddress(request.deliveryAddress().trim())
+                .status(OrderStatus.NEW)
+                .totalPrice(design.getFinalPrice())
+                .build();
+
+        order = orderRepository.save(order);
+
+        OrderItem orderItem = OrderItem.builder()
+                .order(order)
+                .customDesign(design)
+                .productName("Индивидуальный проект №" + design.getId())
+                .price(design.getFinalPrice())
+                .quantity(1)
+                .subtotal(design.getFinalPrice())
+                .build();
+
+        orderItemRepository.save(orderItem);
+
+        return getOrderResponse(order);
+    }
+
     private OrderResponse getOrderResponse(Order order) {
 
         List<OrderItemResponse> items = orderItemRepository
                 .findAllByOrder_Id(order.getId())
                 .stream()
                 .map(item -> new OrderItemResponse(
-                        item.getProduct().getId(),
+                        item.getProduct() != null
+                                ? item.getProduct().getId()
+                                : null,
+                        item.getCustomDesign() != null
+                                ? item.getCustomDesign().getId()
+                                : null,
                         item.getProductName(),
                         item.getPrice(),
                         item.getQuantity(),

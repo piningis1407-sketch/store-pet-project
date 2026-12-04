@@ -30,4 +30,7 @@ public abstract class BaseRepositoryTest {
 
     @Autowired
     protected OrderItemRepository orderItemRepository;
+
+    @Autowired
+    protected CustomDesignRepository customDesignRepository;
 }

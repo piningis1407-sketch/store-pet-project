@@ -28,6 +28,9 @@ public abstract class BaseOrderServiceTest {
     @Mock
     protected UserRepository userRepository;
 
+    @Mock
+    protected CustomDesignRepository customDesignRepository;
+
     @InjectMocks
     protected OrderService orderService;
 }
