@@ -1,6 +1,7 @@
 package com.iharshashkou.internetstore.repository;
 
 import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesign;
+import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesignStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -57,6 +58,11 @@ public interface CustomDesignRepository extends JpaRepository<CustomDesign, Long
     Optional<CustomDesign> findByIdAndUser_IdForCatalog(
             @Param("designId") Long designId,
             @Param("userId") Long userId
+    );
+
+    Optional<CustomDesign> findByIdAndStatus(
+            Long designId,
+            CustomDesignStatus status
     );
 
 }

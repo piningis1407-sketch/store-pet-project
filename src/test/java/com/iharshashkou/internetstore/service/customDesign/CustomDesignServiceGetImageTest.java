@@ -1,6 +1,7 @@
 package com.iharshashkou.internetstore.service.customDesign;
 
 import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesign;
+import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesignStatus;
 import com.iharshashkou.internetstore.exception.CustomDesignValidationException;
 import com.iharshashkou.internetstore.repository.CustomDesignRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -158,7 +159,10 @@ class CustomDesignServiceGetImageTest {
                 )
         );
 
-        verifyNoInteractions(customDesignRepository);
+        verify(customDesignRepository).findByIdAndStatus(
+                5L,
+                CustomDesignStatus.ADDED_TO_CATALOG
+        );
         verifyNoInteractions(imageStorageService);
     }
 

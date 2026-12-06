@@ -489,21 +489,36 @@ public class CustomDesignService {
         if (userId != null) {
             return customDesignRepository
                     .findByIdAndUser_Id(designId, userId)
+                    .or(() -> customDesignRepository.findByIdAndStatus(
+                            designId,
+                            CustomDesignStatus.ADDED_TO_CATALOG
+                    ))
                     .orElseThrow(() ->
                             new EntityNotFoundException("Проект не найден")
                     );
         }
 
         if (guestAccessToken == null || guestAccessToken.isBlank()) {
-            throw new CustomDesignValidationException(
-                    "Необходимо указать токен доступа"
-            );
+            return customDesignRepository
+                    .findByIdAndStatus(
+                            designId,
+                            CustomDesignStatus.ADDED_TO_CATALOG
+                    )
+                    .orElseThrow(() ->
+                            new CustomDesignValidationException(
+                                    "Необходимо указать токен доступа"
+                            )
+                    );
         }
 
         String tokenHash = hashGuestToken(guestAccessToken);
 
         return customDesignRepository
                 .findByIdAndGuestTokenHash(designId, tokenHash)
+                .or(() -> customDesignRepository.findByIdAndStatus(
+                        designId,
+                        CustomDesignStatus.ADDED_TO_CATALOG
+                ))
                 .orElseThrow(() ->
                         new EntityNotFoundException("Проект не найден")
                 );
