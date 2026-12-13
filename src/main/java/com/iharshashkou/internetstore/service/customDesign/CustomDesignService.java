@@ -4,8 +4,7 @@ import com.iharshashkou.internetstore.DTO.customDesign.*;
 import com.iharshashkou.internetstore.entity.Category;
 import com.iharshashkou.internetstore.entity.Product;
 import com.iharshashkou.internetstore.entity.User;
-import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesign;
-import com.iharshashkou.internetstore.entity.customDesignEntity.CustomDesignStatus;
+import com.iharshashkou.internetstore.entity.customDesignEntity.*;
 import com.iharshashkou.internetstore.exception.CustomDesignValidationException;
 import com.iharshashkou.internetstore.repository.CategoryRepository;
 import com.iharshashkou.internetstore.repository.CustomDesignRepository;
@@ -25,6 +24,8 @@ import java.util.Base64;
 import java.math.BigDecimal;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
 
 @Service
 @RequiredArgsConstructor
@@ -273,6 +274,47 @@ public class CustomDesignService {
         design = customDesignRepository.save(design);
 
         return getAdminDesignResponse(design);
+    }
+
+    public CustomDesignResponse claimGuestDesign(
+            Long designId,
+            Long userId,
+            String guestAccessToken
+    ) {
+        if (guestAccessToken == null || guestAccessToken.isBlank()) {
+            throw new CustomDesignValidationException(
+                    "Необходимо указать токен доступа"
+            );
+        }
+
+        String tokenHash = hashGuestToken(guestAccessToken);
+
+        CustomDesign design = customDesignRepository
+                .findByIdAndUserIsNullAndGuestTokenHash(
+                        designId,
+                        tokenHash
+                )
+                .orElseThrow(() ->
+                        new EntityNotFoundException("Проект не найден")
+                );
+
+        if (design.getStatus() != CustomDesignStatus.GENERATED) {
+            throw new CustomDesignValidationException(
+                    "Привязать можно только созданный проект"
+            );
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() ->
+                        new EntityNotFoundException("Пользователь не найден")
+                );
+
+        design.setUser(user);
+        design.setGuestTokenHash(null);
+
+        design = customDesignRepository.save(design);
+
+        return getDesignResponse(design);
     }
 
     public CustomDesignResponse submitDesign(
@@ -536,44 +578,86 @@ public class CustomDesignService {
             """);
 
         prompt.append("\nCategory: ")
-                .append(design.getCategory().getName());
+                .append(translateCategory(
+                        design.getCategory().getName()
+                ));
+
+        prompt.append("\n\nProduct construction requirements:\n")
+                .append(buildCategoryInstructions(
+                        design.getCategory().getName()
+                ));
 
         prompt.append("\nWood type: ")
-                .append(design.getWoodType());
+                .append(translateWoodType(design.getWoodType()));
 
         prompt.append("\nShape: ")
-                .append(design.getShape());
+                .append(translateShape(design.getShape()));
 
         if (design.isEpoxyEnabled()) {
             prompt.append("\nEpoxy resin: enabled");
             prompt.append("\nEpoxy color: ")
-                    .append(design.getEpoxyColor());
+                    .append(translateEpoxyColor(design.getEpoxyColor()));
         } else {
             prompt.append("\nEpoxy resin: disabled");
+            prompt.append("\nDo not use epoxy resin anywhere in the product. ");
+            prompt.append("Use solid natural wood only.");
         }
 
-        prompt.append("\nDimensions in centimeters:");
+        prompt.append("\nDimensions:");
 
-        prompt.append("\nLength: ")
-                .append(design.getLengthCm());
+        if (design.getShape() == DesignShape.ROUND) {
+            prompt.append("\nDiameter: ")
+                    .append(design.getDiameterCm())
+                    .append(" cm");
+        } else {
+            prompt.append("\nLength: ")
+                    .append(design.getLengthCm())
+                    .append(" cm");
 
-        prompt.append("\nWidth: ")
-                .append(design.getWidthCm());
+            if (design.getShape() != DesignShape.SQUARE) {
+                prompt.append("\nWidth: ")
+                        .append(design.getWidthCm())
+                        .append(" cm");
+            }
+        }
 
-        prompt.append("\nHeight: ")
-                .append(design.getHeightCm());
+        prompt.append("""
 
-        prompt.append("\nDiameter: ")
-                .append(design.getDiameterCm());
+        Strict dimensional requirements:
+        Preserve the specified dimensions and proportions.
+        Do not arbitrarily change the object's size, thickness,
+        shape or overall proportions.
+        """);
+
+        if (design.getHeightCm() != null) {
+            prompt.append("\nThickness: ")
+                    .append(design.getHeightCm())
+                    .append(" cm");
+        }
 
         prompt.append("\nBackground: ")
-                .append(design.getBackground());
+                .append(translateBackground(design.getBackground()));
 
-        if (design.getComment() != null
-                && !design.getComment().isBlank()) {
-            prompt.append("\nAdditional design requirements: ")
-                    .append(design.getComment());
+        String additionalRequirements =
+                translateAdditionalRequirements(
+                        design.getComment(),
+                        design.getShape(),
+                        design.isEpoxyEnabled()
+                );
+
+        if (!additionalRequirements.isBlank()) {
+            prompt.append("\nAdditional design requirements:")
+                    .append(additionalRequirements);
         }
+
+        prompt.append("""
+
+        Design accuracy requirements:
+        Follow all specified design options exactly.
+        Do not add unrequested decorative elements,
+        structural components or accessories.
+        Do not omit any specified design features.
+        """);
 
         prompt.append("""
 
@@ -586,6 +670,678 @@ public class CustomDesignService {
             """);
 
         return prompt.toString();
+    }
+
+    private String translateWoodType(WoodType woodType) {
+        return switch (woodType) {
+            case OAK -> "Natural solid oak wood";
+            case WALNUT -> "Natural solid American walnut wood";
+            case ASH -> "Natural solid ash wood";
+            case BIRCH -> "Natural solid birch wood";
+            case KARAGACH -> "Natural solid elm wood";
+        };
+    }
+
+    private String translateShape(DesignShape shape) {
+        return switch (shape) {
+            case ROUND -> "Round shape";
+            case RECTANGULAR -> "Rectangular shape";
+            case OVAL -> "Oval shape";
+            case SQUARE -> "Square shape";
+            case IRREGULAR ->
+                    "Custom organic shape with natural live edges";
+        };
+    }
+
+    private String translateEpoxyColor(EpoxyColor color) {
+        return switch (color) {
+            case TRANSPARENT ->
+                    "Colorless transparent epoxy resin";
+
+            case BLUE ->
+                    "Blue-pigmented epoxy resin";
+
+            case GREEN ->
+                    "Green-pigmented epoxy resin";
+
+            case BLACK ->
+                    "Black-pigmented epoxy resin";
+
+            case AMBER ->
+                    "Amber-pigmented epoxy resin";
+
+            case RED ->
+                    "Red-pigmented epoxy resin";
+        };
+    }
+
+    private String translateBackground(DesignBackground background) {
+        return switch (background) {
+            case INTERIOR -> "Stylish modern interior";
+            case LIVING_ROOM -> "Elegant living room interior";
+            case KITCHEN -> "Modern kitchen interior";
+            case TERRACE -> "Outdoor terrace setting";
+            case NATURE -> "Natural outdoor environment";
+            case WORKSHOP -> "Woodworking workshop setting";
+            case NEUTRAL -> "Clean neutral studio background";
+        };
+    }
+
+    private String buildCategoryInstructions(String categoryName) {
+        String category = categoryName.toLowerCase();
+
+        if (category.contains("стол")) {
+            return """
+            Create a functional handcrafted furniture table.
+            Include one complete tabletop with realistic thickness
+            and structurally stable legs or supports.
+            Follow the specified leg material and tabletop design.
+            Ensure realistic furniture proportions and construction.
+            Do not add extra tabletops or unnecessary supports.
+            """;
+        }
+
+        if (category.contains("стул")) {
+            return """
+            Create a functional handcrafted furniture chair.
+            Include one realistic seat and structurally stable legs.
+            Follow the specified backrest design exactly.
+            If the design specifies no backrest, do not add one.
+            Ensure realistic ergonomic proportions and stable construction.
+            Do not add armrests or other unrequested components.
+            """;
+        }
+
+        if (category.contains("час")) {
+            return """
+            Create one complete functional decorative wall clock.
+            Include exactly one clock face with the specified dial style.
+            Use the specified clock hand material.
+            Include realistic clock hands attached to the center.
+            Preserve the specified clock shape and proportions.
+            Do not add extra dials, numerals or decorative elements
+            that were not requested.
+            """;
+        }
+
+        if (category.contains("полк")) {
+            return """
+            Create functional handcrafted wooden shelving.
+            Include exactly the specified number of shelves.
+            Follow the specified shelf arrangement and mounting method.
+            Ensure realistic shelf thickness, stable construction
+            and structurally appropriate supports.
+            Preserve the specified overall dimensions and proportions.
+            Do not add extra shelves or unnecessary decorative elements.
+            """;
+        }
+
+        return """
+        Create a functional handcrafted furniture or decorative object.
+        Follow the specified product category, shape and dimensions.
+        Preserve realistic construction, material properties
+        and functional proportions.
+        Do not invent additional structural components
+        or decorative elements.
+        """;
+    }
+
+    private String translateEpoxyPourType(String value) {
+        return switch (value.trim()) {
+            case "по верхней поверхности изделия толщиной 5 мм" ->
+                    "A continuous 5 mm thick epoxy resin coating "
+                            + "covering the entire top surface.";
+
+            case "по всей толщине изделия в виде одной извилистой реки, проходящей через всю длину и делящей изделие на 2 части" ->
+                    "ONE_RIVER";
+
+            case "по всей толщине изделия в виде двух извилистых несвязанных рек, проходящих через всю длину и делящих изделие на 3 примерно симметричные части" ->
+                    "TWO_RIVERS";
+
+            default -> value;
+        };
+    }
+
+    private String buildEpoxyPourInstructions(
+            String pourType,
+            DesignShape shape
+    ) {
+        if ("ONE_RIVER".equals(pourType)) {
+            return switch (shape) {
+                case ROUND ->
+                        "Create one winding epoxy resin river "
+                                + "with a natural, freely flowing path "
+                                + "harmoniously integrated into the round tabletop. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Separate the solid wood into two sections.";
+
+                case RECTANGULAR ->
+                        "Create one winding epoxy resin river "
+                                + "with a natural, freely flowing path "
+                                + "across the rectangular tabletop. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Separate the solid wood into two sections.";
+
+                case SQUARE ->
+                        "Create one winding epoxy resin river "
+                                + "with a natural, freely flowing path "
+                                + "harmoniously integrated into the square tabletop. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Separate the solid wood into two sections.";
+
+                case OVAL ->
+                        "Create one winding epoxy resin river "
+                                + "with a smooth, natural flowing path "
+                                + "harmoniously integrated into the oval tabletop. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Separate the solid wood into two sections.";
+
+                case IRREGULAR ->
+                        "Create one organic winding epoxy resin river "
+                                + "following the natural contours of the irregular "
+                                + "wooden tabletop. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Separate the solid wood into two sections.";
+            };
+        }
+
+        if ("TWO_RIVERS".equals(pourType)) {
+            return switch (shape) {
+                case ROUND ->
+                        "Create two separate, non-connected winding epoxy "
+                                + "resin rivers with natural, freely flowing paths "
+                                + "harmoniously integrated into the round tabletop. "
+                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "Keep them completely separate and non-connected. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Divide the solid wood into three sections.";
+
+                case RECTANGULAR ->
+                        "Create two separate, non-connected winding epoxy "
+                                + "resin rivers with natural, freely flowing paths "
+                                + "across the rectangular tabletop. "
+                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "Keep them completely separate and non-connected. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Divide the solid wood into three sections.";
+
+                case SQUARE ->
+                        "Create two separate, non-connected winding epoxy "
+                                + "resin rivers with natural, freely flowing paths "
+                                + "harmoniously integrated into the square tabletop. "
+                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "Keep them completely separate and non-connected. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Divide the solid wood into three sections.";
+
+                case OVAL ->
+                        "Create two separate, non-connected winding epoxy "
+                                + "resin rivers with smooth, natural flowing paths "
+                                + "harmoniously integrated into the oval tabletop. "
+                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "Keep them completely separate and non-connected. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Divide the solid wood into three sections.";
+
+                case IRREGULAR ->
+                        "Create two separate, non-connected organic winding "
+                                + "epoxy resin rivers following the natural contours "
+                                + "of the irregular wooden tabletop. "
+                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "Keep them completely separate and non-connected. "
+                                + "The epoxy resin must extend through the full thickness "
+                                + "of the tabletop, not just form a surface coating. "
+                                + "Divide the solid wood into three sections.";
+            };
+        }
+
+        return pourType;
+    }
+
+    private String translateEpoxyTransparency(String value) {
+        return switch (value) {
+            case "кристально прозрачная" ->
+                    "Maximum optical clarity with crystal-clear "
+                            + "transparency. Preserve the selected "
+                            + "epoxy color and its natural hue.";
+
+            case "полупрозрачная" ->
+                    "Semi-transparent epoxy resin with moderate "
+                            + "light transmission. Preserve the selected "
+                            + "epoxy color and its natural hue.";
+
+            case "дымчатая" ->
+                    "Smoky translucent appearance with subtle "
+                            + "misty depth. Preserve the selected "
+                            + "epoxy color and its natural hue.";
+
+            case "непрозрачная" ->
+                    "Fully opaque epoxy resin with no visible "
+                            + "transparency. Preserve the selected "
+                            + "epoxy color.";
+
+            default -> value;
+        };
+    }
+
+    private String translateEpoxyInclusion(String value) {
+        return switch (value) {
+            case "сухоцветы" ->
+                    "Carefully arranged dried flowers fully embedded "
+                            + "inside the epoxy resin, beneath its surface.";
+
+            case "камни, кварцевый песок и ракушки" ->
+                    "Decorative natural stones, quartz sand and "
+                            + "seashells embedded inside the epoxy resin, "
+                            + "completely beneath its surface.";
+
+            case "карты и бутылки дорогого алкоголя" ->
+                    "Decorative maps and miniature bottles of premium "
+                            + "alcohol embedded inside the epoxy resin, "
+                            + "completely beneath its surface.";
+
+            case "детские игрушки" ->
+                    "Small decorative children's toys embedded "
+                            + "inside the epoxy resin, completely "
+                            + "beneath its surface.";
+
+            default -> value;
+        };
+    }
+
+    private String translateEpoxyEffect(String value) {
+        return switch (value) {
+            case "моря с волнами и пеной" ->
+                    "A realistic ocean effect created exclusively "
+                            + "within the epoxy resin, with flowing "
+                            + "blue waves and delicate white sea foam.";
+
+            case "перламутра" ->
+                    "A subtle pearlescent shimmer within the epoxy resin, "
+                            + "with elegant iridescent reflections.";
+
+            case "серебрянного металлика" ->
+                    "A refined metallic silver effect within the epoxy resin, "
+                            + "with soft reflective highlights.";
+
+            case "золотого глиттера" ->
+                    "A luxurious golden glitter effect within the epoxy resin, "
+                            + "with fine sparkling particles.";
+
+            default -> value;
+        };
+    }
+
+    private String translateAdditionalRequirements(
+            String comment,
+            DesignShape shape,
+            boolean epoxyEnabled
+    ) {
+        if (comment == null || comment.isBlank()) {
+            return "";
+        }
+
+        StringBuilder requirements = new StringBuilder();
+        String remainingComment = comment;
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Эпоксидную смолу необходимо залить ",
+                value -> epoxyEnabled
+                        ? buildEpoxyPourInstructions(
+                        translateEpoxyPourType(value),
+                        shape
+                )
+                        : "",
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Прозрачность эпоксидной смолы после заливки - ",
+                value -> epoxyEnabled
+                        ? translateEpoxyTransparency(value)
+                        : "",
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Внутри эпоксидной смолы при заливке необходимо гармонично расположить не выступающие на поверхность ",
+                value -> epoxyEnabled
+                        ? translateEpoxyInclusion(value)
+                        : "",
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Дополнительно к существующему стилю добавить на поверхность эпоксидной смолы эффект ",
+                value -> epoxyEnabled
+                        ? translateEpoxyEffect(value)
+                        : "",
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Кромка массива - ",
+                this::translateEdgeType,
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Финишное покрытие массива - ",
+                this::translateFinishType,
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Материал ножек стола из ",
+                this::translateLegMaterial,
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Материал ножек стула из ",
+                this::translateLegMaterial,
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Вид спинки стула - ",
+                this::translateChairBackrest,
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Вид циферблата - ",
+                this::translateClockDial,
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Материал стрелок - ",
+                this::translateClockHandMaterial,
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Количество полок - ",
+                this::translateShelfCount,
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Способ крепления полок - ",
+                this::translateShelfMounting,
+                requirements
+        );
+
+        remainingComment = extractAndTranslate(
+                remainingComment,
+                "Расположение полок - ",
+                this::translateShelfArrangement,
+                requirements
+        );
+
+        if (!remainingComment.isBlank()) {
+            requirements.append("\nUser's additional wishes: ")
+                    .append(translateFreeText(remainingComment.trim()));
+        }
+
+        return requirements.toString();
+    }
+
+    private String extractAndTranslate(
+            String comment,
+            String prefix,
+            Function<String, String> translator,
+            StringBuilder requirements
+    ) {
+        StringBuilder remainingComment = new StringBuilder();
+
+        for (String line : comment.split("\\R")) {
+            String trimmedLine = line.trim();
+
+            if (trimmedLine.startsWith(prefix)) {
+                String value = trimmedLine.substring(prefix.length())
+                        .trim()
+                        .replaceFirst("\\.$", "");
+
+                if (!value.isBlank()) {
+                    String translatedValue = translator.apply(value);
+
+                    if (translatedValue != null && !translatedValue.isBlank()) {
+                        requirements.append("\n")
+                                .append(translatedValue);
+                    }
+                }
+            } else if (!trimmedLine.isBlank()) {
+                if (!remainingComment.isEmpty()) {
+                    remainingComment.append("\n");
+                }
+
+                remainingComment.append(trimmedLine);
+            }
+        }
+
+        return remainingComment.toString();
+    }
+
+    private String translateEdgeType(String value) {
+        return switch (value) {
+            case "живая кромка" ->
+                    "Natural live edge, preserving the original "
+                            + "organic contours of the wood.";
+
+            case "радиусная 2 мм" ->
+                    "Smooth rounded 2 mm edge.";
+
+            case "радиусная 6 мм" ->
+                    "Smooth rounded 6 mm edge.";
+
+            case "скошенная фаска 3 мм" ->
+                    "Beveled 3 mm edge.";
+
+            default -> value;
+        };
+    }
+
+    private String translateFinishType(String value) {
+        return switch (value) {
+            case "масло" ->
+                    "Natural protective wood oil finish.";
+
+            case "масло + воск" ->
+                    "Natural protective oil and wax finish.";
+
+            case "глянцевый лак" ->
+                    "High-gloss protective lacquer finish.";
+
+            case "матовый лак" ->
+                    "Matte protective lacquer finish.";
+
+            default -> value;
+        };
+    }
+
+    private String translateLegMaterial(String value) {
+        return switch (value) {
+            case "кованой стали" ->
+                    "Forged steel legs.";
+
+            case "хромированной стали" ->
+                    "Chrome-plated steel legs.";
+
+            case "сатинированной стали" ->
+                    "Satin-finished stainless steel legs.";
+
+            case "алюминия" ->
+                    "Aluminum legs.";
+
+            case "массива дерева" ->
+                    "Solid wood legs matching the main furniture design.";
+
+            default -> value;
+        };
+    }
+
+    private String translateChairBackrest(String value) {
+        return switch (value) {
+            case "без спинки" ->
+                    "Chair without a backrest.";
+
+            case "гнутая цельная из хромированного металла" ->
+                    "One-piece curved backrest made of chrome-plated metal.";
+
+            case "сплошная из массива с ажурным пропилом" ->
+                    "Solid wood backrest with decorative openwork cutouts.";
+
+            case "решетчатая из дерева" ->
+                    "Wooden slatted backrest.";
+
+            case "веерная с верхней перекладиной" ->
+                    "Fan-shaped wooden backrest with a top rail.";
+
+            default -> value;
+        };
+    }
+
+    private String translateClockDial(String value) {
+        return switch (value) {
+            case "арабские цифры" ->
+                    "Clock face with Arabic numerals.";
+
+            case "римские цифры" ->
+                    "Clock face with Roman numerals.";
+
+            case "точки" ->
+                    "Clock face with dot hour markers.";
+
+            case "палочки" ->
+                    "Clock face with simple line hour markers.";
+
+            case "без меток и знаков" ->
+                    "Minimalist clock face without hour markers or numerals.";
+
+            default -> value;
+        };
+    }
+
+    private String translateClockHandMaterial(String value) {
+        return switch (value) {
+            case "деревянные" ->
+                    "Wooden clock hands.";
+
+            case "металлические" ->
+                    "Metal clock hands.";
+
+            default -> value;
+        };
+    }
+
+    private String translateShelfMounting(String value) {
+        return switch (value) {
+            case "открытое крепление" ->
+                    "Visible open shelf mounting.";
+
+            case "с помощью кронштейнов" ->
+                    "Shelves mounted using brackets.";
+
+            default -> value;
+        };
+    }
+
+    private String translateShelfArrangement(String value) {
+        return switch (value) {
+            case "горизонтальными рядами" ->
+                    "Shelves arranged in horizontal rows.";
+
+            case "лесенкой" ->
+                    "Shelves arranged in a stepped, ladder-like pattern.";
+
+            case "асимметрично" ->
+                    "Shelves arranged in an asymmetrical composition.";
+
+            default -> value;
+        };
+    }
+
+    private String translateShelfCount(String value) {
+        return "Create exactly " + value.trim()
+                + " horizontal shelves. Do not add or remove shelves.";
+    }
+    private static final List<String> ADDITIONAL_REQUIREMENT_PREFIXES = List.of(
+            "Эпоксидную смолу необходимо залить ",
+            "Прозрачность эпоксидной смолы после заливки - ",
+            "Внутри эпоксидной смолы при заливке необходимо гармонично расположить не выступающие на поверхность ",
+            "Дополнительно к существующему стилю добавить на поверхность эпоксидной смолы эффект ",
+            "Кромка массива - ",
+            "Финишное покрытие массива - ",
+            "Материал ножек стола из ",
+            "Материал ножек стула из ",
+            "Вид спинки стула - ",
+            "Вид циферблата - ",
+            "Материал стрелок - ",
+            "Количество полок - ",
+            "Способ крепления полок - ",
+            "Расположение полок - "
+    );
+
+    private String translateCategory(String categoryName) {
+        String category = categoryName.toLowerCase(Locale.ROOT);
+
+        if (category.contains("стол")) {
+            return "Handcrafted furniture table";
+        }
+
+        if (category.contains("стул")) {
+            return "Handcrafted furniture chair";
+        }
+
+        if (category.contains("час")) {
+            return "Handcrafted decorative wall clock";
+        }
+
+        if (category.contains("полк")) {
+            return "Handcrafted wooden wall shelves";
+        }
+
+        return "Handcrafted wooden furniture or decorative object";
+    }
+
+    private String translateFreeText(String value) {
+        String translated = value
+                .replace(
+                        "Выполнить подсветку эпоксидной смолы с использованием эпоксидной ленты",
+                        "Add integrated LED strip lighting to the epoxy resin. "
+                                + "The lighting must be incorporated into the resin design."
+                )
+                .replace(
+                        "Изделие должно соответствовать стилю лофт",
+                        "Design the furniture piece in an industrial loft style, "
+                                + "combining natural solid wood with metal elements."
+                );
+
+        return translated;
     }
 
     private String buildCatalogDescription(CustomDesign design) {

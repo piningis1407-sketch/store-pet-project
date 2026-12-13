@@ -1,6 +1,8 @@
 package com.iharshashkou.internetstore.service.customDesign;
 
 import com.iharshashkou.internetstore.config.CloudflareWorkersAiProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -13,6 +15,8 @@ import java.util.Base64;
 @Component
 public class CloudflareWorkersAiClient {
 
+    private static final Logger log =
+            LoggerFactory.getLogger(CustomDesignService.class);
     private final CloudflareWorkersAiProperties properties;
     private final RestClient restClient;
 
@@ -40,6 +44,10 @@ public class CloudflareWorkersAiClient {
 
     public byte[] generateImage(String prompt) {
 
+        log.info(
+                "Cloudflare AI prompt for custom design:\n{}",
+                prompt
+        );
         MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
         parts.add("prompt", prompt);
         parts.add("width", "1024");

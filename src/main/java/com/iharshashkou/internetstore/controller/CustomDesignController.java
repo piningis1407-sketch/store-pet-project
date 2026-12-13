@@ -100,6 +100,24 @@ public class CustomDesignController {
         );
     }
 
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/{designId}/claim")
+    public ResponseEntity<CustomDesignResponse> claimGuestDesign(
+            @PathVariable Long designId,
+            @RequestHeader("X-Guest-Token") String guestAccessToken,
+            Authentication authentication
+    ) {
+        Long userId = getUserId(authentication);
+
+        return ResponseEntity.ok(
+                customDesignService.claimGuestDesign(
+                        designId,
+                        userId,
+                        guestAccessToken
+                )
+        );
+    }
+
     @GetMapping
     public ResponseEntity<List<CustomDesignResponse>> getUserDesigns(
             Authentication authentication
