@@ -630,7 +630,27 @@ public class CustomDesignService {
         """);
 
         if (design.getHeightCm() != null) {
-            prompt.append("\nThickness: ")
+            String thicknessLabel = switch (
+                    design.getCategory().getName().toLowerCase()
+                    ) {
+                case String category when category.contains("стол") ->
+                        "Tabletop thickness";
+
+                case String category when category.contains("стул") ->
+                        "Chair seat thickness";
+
+                case String category when category.contains("полк") ->
+                        "Shelf board thickness";
+
+                case String category when category.contains("час") ->
+                        "Clock body thickness";
+
+                default -> "Object thickness";
+            };
+
+            prompt.append("\n")
+                    .append(thicknessLabel)
+                    .append(": ")
                     .append(design.getHeightCm())
                     .append(" cm");
         }
@@ -641,6 +661,7 @@ public class CustomDesignService {
         String additionalRequirements =
                 translateAdditionalRequirements(
                         design.getComment(),
+                        design.getCategory().getName(),
                         design.getShape(),
                         design.isEpoxyEnabled()
                 );
@@ -743,36 +764,44 @@ public class CustomDesignService {
 
         if (category.contains("стул")) {
             return """
-            Create a functional handcrafted furniture chair.
-            Include one realistic seat and structurally stable legs.
+            Create one complete functional handcrafted furniture chair.
+            The main wooden component must be a chair seat, not a tabletop.
+            Include exactly one seat with realistic ergonomic dimensions.
+            Include structurally stable legs suitable for a chair.
             Follow the specified backrest design exactly.
-            If the design specifies no backrest, do not add one.
-            Ensure realistic ergonomic proportions and stable construction.
-            Do not add armrests or other unrequested components.
+            If no backrest is specified, do not add one.
+            Do not create a table, stool-like side table or other furniture.
+            Do not add armrests unless explicitly requested.
+            Ensure realistic chair proportions and functional construction.
             """;
         }
 
         if (category.contains("час")) {
             return """
-            Create one complete functional decorative wall clock.
+            Create one complete functional handcrafted decorative wall clock.
+            The product must be a wall-mounted clock, not a table or shelf.
+            Include exactly one wooden clock body with the specified shape.
             Include exactly one clock face with the specified dial style.
             Use the specified clock hand material.
-            Include realistic clock hands attached to the center.
-            Preserve the specified clock shape and proportions.
-            Do not add extra dials, numerals or decorative elements
+            Include realistic clock hands attached to the center of the dial.
+            Preserve the specified clock dimensions and proportions.
+            Do not add extra dials, numerals, clock faces or decorative elements
             that were not requested.
+            Ensure the result clearly looks like a functional wall clock.
             """;
         }
 
         if (category.contains("полк")) {
             return """
-            Create functional handcrafted wooden shelving.
+            Create one complete functional handcrafted wall shelving unit.
+            The product must consist of individual wooden shelves,
+            not a tabletop or a freestanding table.
             Include exactly the specified number of shelves.
             Follow the specified shelf arrangement and mounting method.
-            Ensure realistic shelf thickness, stable construction
-            and structurally appropriate supports.
+            Ensure realistic shelf thickness and structurally stable mounting.
+            Use appropriate supports or brackets only when specified.
             Preserve the specified overall dimensions and proportions.
-            Do not add extra shelves or unnecessary decorative elements.
+            Do not add extra shelves, legs or unnecessary decorative elements.
             """;
         }
 
@@ -804,49 +833,60 @@ public class CustomDesignService {
 
     private String buildEpoxyPourInstructions(
             String pourType,
+            String categoryName,
             DesignShape shape
     ) {
+        String surface = translateEpoxySurface(categoryName);
+        boolean isTable = categoryName.toLowerCase().contains("стол");
+
+        String divisionInstruction = isTable
+                ? "Separate the solid wood into two sections."
+                : "Integrate the epoxy resin naturally into the wooden surface without changing the product structure.";
+
+        String twoRiversDivisionInstruction = isTable
+                ? "Divide the solid wood into three sections."
+                : "Integrate both epoxy rivers naturally into the wooden surface without changing the product structure.";
         if ("ONE_RIVER".equals(pourType)) {
             return switch (shape) {
                 case ROUND ->
                         "Create one winding epoxy resin river "
                                 + "with a natural, freely flowing path "
-                                + "harmoniously integrated into the round tabletop. "
+                                + "harmoniously integrated into the round "+surface+". "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Separate the solid wood into two sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + divisionInstruction;
 
                 case RECTANGULAR ->
                         "Create one winding epoxy resin river "
                                 + "with a natural, freely flowing path "
-                                + "across the rectangular tabletop. "
+                                + "across the rectangular "+surface+". "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Separate the solid wood into two sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + divisionInstruction;
 
                 case SQUARE ->
                         "Create one winding epoxy resin river "
                                 + "with a natural, freely flowing path "
-                                + "harmoniously integrated into the square tabletop. "
+                                + "harmoniously integrated into the square "+surface+". "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Separate the solid wood into two sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + divisionInstruction;
 
                 case OVAL ->
                         "Create one winding epoxy resin river "
                                 + "with a smooth, natural flowing path "
-                                + "harmoniously integrated into the oval tabletop. "
+                                + "harmoniously integrated into the oval "+surface+". "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Separate the solid wood into two sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + divisionInstruction;
 
                 case IRREGULAR ->
                         "Create one organic winding epoxy resin river "
                                 + "following the natural contours of the irregular "
-                                + "wooden tabletop. "
+                                + "wooden "+surface+". "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Separate the solid wood into two sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + divisionInstruction;
             };
         }
 
@@ -855,52 +895,52 @@ public class CustomDesignService {
                 case ROUND ->
                         "Create two separate, non-connected winding epoxy "
                                 + "resin rivers with natural, freely flowing paths "
-                                + "harmoniously integrated into the round tabletop. "
-                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "harmoniously integrated into the round "+surface+". "
+                                + "Position both rivers freely and naturally across the "+surface+". "
                                 + "Keep them completely separate and non-connected. "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Divide the solid wood into three sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + twoRiversDivisionInstruction;
 
                 case RECTANGULAR ->
                         "Create two separate, non-connected winding epoxy "
                                 + "resin rivers with natural, freely flowing paths "
-                                + "across the rectangular tabletop. "
-                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "across the rectangular "+surface+". "
+                                + "Position both rivers freely and naturally across the "+surface+". "
                                 + "Keep them completely separate and non-connected. "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Divide the solid wood into three sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + twoRiversDivisionInstruction;
 
                 case SQUARE ->
                         "Create two separate, non-connected winding epoxy "
                                 + "resin rivers with natural, freely flowing paths "
-                                + "harmoniously integrated into the square tabletop. "
-                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "harmoniously integrated into the square "+surface+". "
+                                + "Position both rivers freely and naturally across the "+surface+". "
                                 + "Keep them completely separate and non-connected. "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Divide the solid wood into three sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + twoRiversDivisionInstruction;
 
                 case OVAL ->
                         "Create two separate, non-connected winding epoxy "
                                 + "resin rivers with smooth, natural flowing paths "
-                                + "harmoniously integrated into the oval tabletop. "
-                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "harmoniously integrated into the oval "+surface+". "
+                                + "Position both rivers freely and naturally across the "+surface+". "
                                 + "Keep them completely separate and non-connected. "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Divide the solid wood into three sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + twoRiversDivisionInstruction;
 
                 case IRREGULAR ->
                         "Create two separate, non-connected organic winding "
                                 + "epoxy resin rivers following the natural contours "
-                                + "of the irregular wooden tabletop. "
-                                + "Position both rivers freely and naturally across the tabletop. "
+                                + "of the irregular wooden "+surface+". "
+                                + "Position both rivers freely and naturally across the "+surface+". "
                                 + "Keep them completely separate and non-connected. "
                                 + "The epoxy resin must extend through the full thickness "
-                                + "of the tabletop, not just form a surface coating. "
-                                + "Divide the solid wood into three sections.";
+                                + "of the "+surface+", not just form a surface coating. "
+                                + twoRiversDivisionInstruction;
             };
         }
 
@@ -939,15 +979,24 @@ public class CustomDesignService {
                     "Carefully arranged dried flowers fully embedded "
                             + "inside the epoxy resin, beneath its surface.";
 
-            case "камни, кварцевый песок и ракушки" ->
-                    "Decorative natural stones, quartz sand and "
+            case "галька, кварцевый песок и ракушки" ->
+                    "Decorative pebbles, quartz sand and "
                             + "seashells embedded inside the epoxy resin, "
                             + "completely beneath its surface.";
 
-            case "карты и бутылки дорогого алкоголя" ->
-                    "Decorative maps and miniature bottles of premium "
-                            + "alcohol embedded inside the epoxy resin, "
-                            + "completely beneath its surface.";
+            case "карты и бутылки от дорогого алкоголя" ->
+                    "Decorative playing cards and miniature premium "
+                            + "alcohol bottles fully encapsulated inside "
+                            + "the transparent epoxy resin. The bottles must "
+                            + "lie completely flat within the resin, with "
+                            + "their entire bodies and caps fully submerged "
+                            + "below the epoxy surface. No part of any bottle "
+                            + "or card may protrude above the resin surface. "
+                            + "Create a smooth, perfectly level and glossy "
+                            + "epoxy surface covering all embedded objects. "
+                            + "Arrange the cards and bottles naturally and "
+                            + "elegantly, with realistic proportions and "
+                            + "without overlapping or distorting them.";
 
             case "детские игрушки" ->
                     "Small decorative children's toys embedded "
@@ -983,6 +1032,7 @@ public class CustomDesignService {
 
     private String translateAdditionalRequirements(
             String comment,
+            String categoryName,
             DesignShape shape,
             boolean epoxyEnabled
     ) {
@@ -999,6 +1049,7 @@ public class CustomDesignService {
                 value -> epoxyEnabled
                         ? buildEpoxyPourInstructions(
                         translateEpoxyPourType(value),
+                        categoryName,
                         shape
                 )
                         : "",
@@ -1016,7 +1067,7 @@ public class CustomDesignService {
 
         remainingComment = extractAndTranslate(
                 remainingComment,
-                "Внутри эпоксидной смолы при заливке необходимо гармонично расположить не выступающие на поверхность ",
+                "Включения в эпоксидную смолу - ",
                 value -> epoxyEnabled
                         ? translateEpoxyInclusion(value)
                         : "",
@@ -1390,5 +1441,27 @@ public class CustomDesignService {
         }
 
         return description.toString();
+    }
+
+    private String translateEpoxySurface(String categoryName) {
+        String category = categoryName.toLowerCase();
+
+        if (category.contains("стол")) {
+            return "tabletop";
+        }
+
+        if (category.contains("стул")) {
+            return "wooden chair seat";
+        }
+
+        if (category.contains("полк")) {
+            return "wooden shelf board";
+        }
+
+        if (category.contains("час")) {
+            return "wooden clock body";
+        }
+
+        return "wooden surface";
     }
 }
